@@ -5,6 +5,12 @@ const openrouter = {
   doc: "https://openrouter.ai/docs", npm: "@openrouter/ai-sdk-provider", env: ["OPENROUTER_API_KEY"],
 }
 
+// Nous publishes the same wire format on its own inference host.
+const nous = {
+  id: "nous", name: "Nous Portal", api: "https://inference-api.nousresearch.com/v1",
+  doc: "https://portal.nousresearch.com/api-docs", npm: "@ai-sdk/openai-compatible", env: ["NOUS_API_KEY"],
+}
+
 type Row = Record<string, unknown>
 
 function object(value: unknown): Row | undefined {
@@ -63,16 +69,16 @@ function tokenCost(pricing: Row | null | undefined) {
   } }
 }
 
-export function convertOpenRouter(payload: unknown) {
+function convertCatalog(payload: unknown, provider: typeof openrouter) {
   const data = object(payload)?.data
-  if (!Array.isArray(data) || !data.length) throw new Error("Empty or invalid OpenRouter catalog")
+  if (!Array.isArray(data) || !data.length) throw new Error(`Empty or invalid ${provider.name} catalog`)
 
   const models: Record<string, unknown> = Object.create(null)
   for (const value of data) {
     const model = object(value)
     const id = model?.id
     if (!model || typeof id !== "string" || !id.trim() || Object.hasOwn(models, id))
-      throw new Error("Invalid or duplicate OpenRouter model ID")
+      throw new Error(`Invalid or duplicate ${provider.name} model ID`)
 
     const architecture = object(model.architecture)
     const topProvider = object(model.top_provider)
@@ -93,13 +99,25 @@ export function convertOpenRouter(payload: unknown) {
         temperature: parameters?.includes("temperature"),
       },
       api: endpoints?.includes("/api/v1/chat/completions")
-        ? { "chat-completions": { base_url: openrouter.api, sdk: { aisdk: openrouter.npm } } }
+        ? { "chat-completions": { base_url: provider.api, sdk: { aisdk: provider.npm } } }
         : undefined,
       cost: tokenCost(pricing),
-      x_openrouter: { ...pick(model, metadata), pricing },
+      [`x_${provider.id}`]: { ...pick(model, provider === nous ? [...metadata, "aliases", "frontier", "synthesizedFreeVariant"] : metadata), pricing },
     }
   }
-  return { ...openrouter, models }
+  return { ...provider, models }
+}
+
+export function convertOpenRouter(payload: unknown) {
+  return convertCatalog(payload, openrouter)
+}
+
+export function convertNous(payload: unknown) {
+  return convertCatalog(payload, nous)
+}
+
+export async function fetchNous() {
+  return convertNous(await catalogJSON("nousModels"))
 }
 
 export async function fetchOpenRouter(): Promise<{ id: string; models: Record<string, unknown> }> {

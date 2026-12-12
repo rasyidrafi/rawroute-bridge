@@ -1,7 +1,7 @@
 import { fetchLongCat } from "./longcat";
 import { fetchMeta } from "./meta";
 import { fetchOpenDesign } from "./opendesign";
-import { fetchOpenRouter } from "./openrouter";
+import { fetchNous, fetchOpenRouter } from "./openrouter";
 import { fetchTokenHarbor } from "./tokenharbor";
 import { fetchKenari } from "./kenari";
 import { bindings } from "./account/bindings";
@@ -86,6 +86,7 @@ export const catalogAdapters: CatalogAdapter[] = [
   { source: "longcatPricing", load: fetchLongCat },
   { source: "metaPricing", load: fetchMeta },
   { source: "opendesignPricing", load: fetchOpenDesign },
+  { source: "nousModels", load: fetchNous },
   { source: "openrouterModels", load: fetchOpenRouter },
   { source: "tokenharborModels", load: fetchTokenHarbor },
 ];

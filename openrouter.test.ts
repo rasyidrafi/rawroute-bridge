@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { convertOpenRouter } from "./openrouter"
+import { convertNous, convertOpenRouter } from "./openrouter"
 
 function convert(data: unknown[]) {
   return JSON.parse(JSON.stringify(convertOpenRouter({ data })))
@@ -77,4 +77,20 @@ test("rejects empty feeds and duplicate IDs and handles dictionary property name
   expect(() => convertOpenRouter({ data: [] })).toThrow()
   expect(() => convertOpenRouter({ data: [{ id: "x" }, { id: "x" }] })).toThrow()
   expect(convert([{ id: "__proto__" }]).models.__proto__.id).toBe("__proto__")
+})
+
+test("Nous keeps its own endpoint, prices and public metadata", () => {
+  const id = "publisher/model:free"
+  const provider = convertNous({ data: [{
+    id, pricing: { prompt: "0.000002", completion: "0" }, endpoints: ["/api/v1/chat/completions"],
+    frontier: true, balance: 123,
+  }] })
+  expect(provider.id).toBe("nous")
+  expect(provider.models[id]).toMatchObject({
+    id, api: { "chat-completions": { base_url: "https://inference-api.nousresearch.com/v1" } },
+    cost: { text: { input: { price: 2 }, output: { price: 0 } } },
+    x_nous: { frontier: true },
+  })
+  expect(JSON.stringify(provider)).not.toMatch(/balance|openrouter/)
+  expect(() => convertNous({ data: [] })).toThrow("Nous Portal")
 })

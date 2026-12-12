@@ -30,6 +30,7 @@ export const sources = {
   longcatSession: { provider: "longcat", url: "https://longcat.ai/api/v1/user-current?includeAccountInfo=true", access: "session", scope: "account" },
   tokenharborQuota: { provider: "tokenharbor", url: "https://tokenharbor.ai/api/cli/free-tier", access: "inference", scope: "account" },
   opendesignPricing: { provider: "opendesign", url: "https://amr-api.open-design.ai/api/v1/public/model-prices", access: "public", scope: "provider" },
+  nousModels: { provider: "nous", url: "https://inference-api.nousresearch.com/v1/models", access: "public", scope: "provider" },
   openrouterModels: { provider: "openrouter", url: "https://openrouter.ai/api/v1/models", access: "public", scope: "provider" },
   openrouterAccess: { provider: "openrouter", url: "https://openrouter.ai/api/v1/models/user", access: "inference", scope: "key" },
   openrouterKey: { provider: "openrouter", url: "https://openrouter.ai/api/v1/key", access: "inference", scope: "key" },
