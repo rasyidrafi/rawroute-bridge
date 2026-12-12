@@ -2,7 +2,7 @@ import { cachedBynara, fetchBynara } from "./bynara";
 import { catalogView } from "./catalog";
 
 import { join } from "node:path";
-import { readdirSync } from "node:fs";
+import { readdirSync, rmSync } from "node:fs";
 
 async function readEntry(path: string) {
   const entry = Bun.TOML.parse(await Bun.file(path).text()) as Record<string, unknown>;
@@ -34,7 +34,7 @@ export async function loadCatalog(root: string) {
   return catalog;
 }
 
-export async function serve(root: string, port: number, hostname: string, source?: typeof fetchBynara) {
+export async function serve(root: string, port: number, hostname: string, source?: typeof fetchBynara, unix?: string) {
   const local = await loadCatalog(root);
   const remote = source && cachedBynara(source);
   async function catalog(request: Request) {
@@ -46,8 +46,9 @@ export async function serve(root: string, port: number, hostname: string, source
     return request.headers.get("If-None-Match") === etag
       ? new Response(null, { status: 304, headers }) : new Response(body, { headers });
   }
+  if (unix) rmSync(unix, { force: true });
   const server = Bun.serve({
-    port, hostname,
+    ...(unix ? { unix } : { port, hostname }),
     routes: {
       "/experimental/v2.0/api.json": { GET: catalog },
       "/api.json": { GET: catalog },
@@ -67,6 +68,6 @@ export async function serve(root: string, port: number, hostname: string, source
 if (import.meta.main) {
   const server = await serve(join(import.meta.dir, "providers"),
     Number(process.env.PORT ?? 3000), process.env.HOST ?? "127.0.0.1",
-    () => fetchBynara(process.env.BYNARA_API_KEY?.trim()));
-  console.log(new URL("/experimental/v2.0/api.json", server.url).href);
+    () => fetchBynara(process.env.BYNARA_API_KEY?.trim()), process.env.BRIDGE_SOCKET);
+  console.log(process.env.BRIDGE_SOCKET || new URL("/experimental/v2.0/api.json", server.url).href);
 }
