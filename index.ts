@@ -1,3 +1,6 @@
+import { cachedBynara, fetchBynara } from "./bynara";
+import { catalogView } from "./catalog";
+
 import { join } from "node:path";
 import { readdirSync } from "node:fs";
 
@@ -31,20 +34,39 @@ export async function loadCatalog(root: string) {
   return catalog;
 }
 
-export async function serve(root: string, port: number, hostname: string) {
-  const catalog = JSON.stringify(await loadCatalog(root));
-  return Bun.serve({
+export async function serve(root: string, port: number, hostname: string, source?: typeof fetchBynara) {
+  const local = await loadCatalog(root);
+  const remote = source && cachedBynara(source);
+  async function catalog(request: Request) {
+    const provider = await remote?.get();
+    if (remote && !provider) return Response.json({ error: "Bynara unavailable" }, { status: 503 });
+    const body = JSON.stringify(catalogView(provider ? { ...local, bynara: provider } : local, new URL(request.url)));
+    const etag = '"' + Bun.SHA256.hash(body, "hex") + '"';
+    const headers = { "Content-Type": "application/json", "Cache-Control": "private, no-cache", ETag: etag };
+    return request.headers.get("If-None-Match") === etag
+      ? new Response(null, { status: 304, headers }) : new Response(body, { headers });
+  }
+  const server = Bun.serve({
     port, hostname,
     routes: {
-      "/experimental/v2.0/api.json": { GET: () => new Response(catalog, { headers: { "Content-Type": "application/json" } }) },
+      "/experimental/v2.0/api.json": { GET: catalog },
+      "/api.json": { GET: catalog },
+      "/models.json": { GET: catalog },
+      "/catalog.json": { GET: catalog },
+      "/logos/bynara.svg": { GET: () => Response.redirect("https://router.bynara.id/logo-icon-light.svg") },
       "/health": { GET: () => Response.json({ ok: true }) },
     },
     fetch: () => new Response("Not found", { status: 404 }),
   });
+  return {
+    url: server.url,
+    stop(force?: boolean) { remote?.stop(); return server.stop(force); },
+  };
 }
 
 if (import.meta.main) {
   const server = await serve(join(import.meta.dir, "providers"),
-    Number(process.env.PORT ?? 3000), process.env.HOST ?? "127.0.0.1");
+    Number(process.env.PORT ?? 3000), process.env.HOST ?? "127.0.0.1",
+    () => fetchBynara(process.env.BYNARA_API_KEY?.trim()));
   console.log(new URL("/experimental/v2.0/api.json", server.url).href);
 }
