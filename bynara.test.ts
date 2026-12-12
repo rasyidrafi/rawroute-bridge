@@ -12,7 +12,22 @@ test("validates prices and restricts access by exact alias", () => {
   expect(Object.keys(convertPricing(payload, new Set(["a"])).models)).toEqual(["a"]);
   expect(() => convertPricing({ ...payload, usd_to_idr: 0 })).toThrow();
   expect(() => convertPricing({ ...payload, data: [chat, chat] })).toThrow();
-  expect(() => convertPricing(payload, new Set())).toThrow();
+  expect(convertPricing(payload, new Set()).models).toEqual({});
+  expect(() => convertPricing({ ...payload, data: [] })).toThrow();
+});
+
+test("a successful access refresh removes every previously visible alias", async () => {
+  const allowed = new Set(["a"]);
+  const cache = cachedBynara(async () => convertPricing(payload, allowed));
+  try {
+    expect((await cache.get())?.models).toHaveProperty("a");
+    allowed.clear();
+    await cache.refresh();
+    expect((await cache.get())?.models).toEqual({});
+    allowed.add("unlisted");
+    await cache.refresh();
+    expect((await cache.get())?.models).toEqual({});
+  } finally { cache.stop(); }
 });
 
 test("coalesces refreshes, retries and bounds stale responses", async () => {

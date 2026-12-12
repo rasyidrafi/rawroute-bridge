@@ -54,7 +54,7 @@ export function convertPricing(payload: unknown, allowed?: Set<string>, images?:
         : { "chat-completions": { base_url: bynara.api, sdk: { aisdk: bynara.npm } } },
     };
   }
-  if (!Object.keys(models).length) throw new Error("Empty Bynara catalog");
+  if (!data.length || (!allowed && !Object.keys(models).length)) throw new Error("Empty Bynara catalog");
   return { ...bynara, models };
 }
 
