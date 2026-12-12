@@ -40,3 +40,14 @@ test("exact IDs, free models, missing prices and long context are independent", 
   expect(() => convertKenari({ data: [model] }, { ...payload, items: [sale, sale] })).toThrow()
   expect(() => convertKenari({ data: [model] }, { ...payload, items: [{ ...sale, price_in_micro_idr_per_1m: null }] })).toThrow()
 })
+
+test("subscriber allowance expires independently from Qwen paid pricing", () => {
+  const id = "qwen4-35b-a3b-uncensored"
+  const catalog = { data: [{ ...model, id }] }
+  const prices = { ...payload, items: [{ model: id, ...base }] }
+  const end = Date.parse("2026-12-18T00:00:00Z")
+  const active = convertKenari(catalog, prices, end - 1).models[id]
+  expect(active).toMatchObject({ x_subscriber_perk: { daily_tokens: 10_000_000, reset_utc_hour: 0 },
+    cost: { text: { input: { price: 1 }, output: { price: 2 } } } })
+  expect(convertKenari(catalog, prices, end).models[id]).not.toHaveProperty("x_subscriber_perk")
+})

@@ -1,6 +1,7 @@
 import { summaryProviders } from "./summary"
 // Only bridge-owned variables can supply sessions or management credentials.
 const modes = {
+  KENARI: { id: "kenari", suffix: "SESSION_COOKIE" },
   BYNARA: { id: "bynara", suffix: "SESSION_COOKIE", subject: /^[\w.-]+$/ },
   LONGCAT: { id: "longcat", suffix: "SESSION_COOKIE", subject: /^[1-9]\d*$/ },
   TOKENHARBOR: { id: "tokenharbor", suffix: "SESSION_COOKIE", subject: /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i },
@@ -35,6 +36,7 @@ export function bindings(env: Record<string, string | undefined>): Binding[] {
     const subject = env[name.slice(0, -7) + "SUBJECT"]?.trim()
     const parts = /^([\w.-]+)\/([\w.-]+)\/([\w.-]+)\/([a-f0-9]{64})$/.exec(raw)
     const summary = env[name.slice(0, -7) + "SUMMARY"] === "1"
+    if (provider === "kenari" && !summary) throw new Error("Kenari only supports browser summaries")
     if (summary && (value || subject || !summaryProviders.includes(provider) ||
         result.some(b => b.summary && b.provider === provider)))
       throw new Error("Invalid or duplicate summary binding for " + name)

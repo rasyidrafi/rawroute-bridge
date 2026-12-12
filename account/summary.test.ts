@@ -4,7 +4,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { bindings } from "./bindings"
 import { account, capabilities } from "./index"
-import { parseSummary, readSummary } from "./summary"
+import { addSummary, parseSummary, readSummary } from "./summary"
 
 const key = "synthetic-private-key"
 const target = "workspace/provider/local/" + Bun.SHA256.hash(key, "hex")
@@ -68,4 +68,25 @@ test("private summary preserves live key provenance and cannot follow symlinks o
     else process.env.BRIDGE_USAGE_DIR = old
     await rm(dir, { recursive: true })
   }
+})
+
+test("Kenari snapshot adds a private daily allowance without replacing the live key quota", () => {
+  const now = Date.parse("2026-12-12T23:50:00Z")
+  const resets = "2026-12-13T00:00:00.000Z"
+  const window = { label: "Daily tokens", unit: "tokens", used: 150, limit: 10_000_000, resets }
+  const value = { provider: "kenari", scope: "account", capturedAt: new Date(now).toISOString(), account: { windows: [window] } }
+  const summary = parseSummary(value, "kenari", now)
+  const config = bindings({ KENARI_PRIMARY_BINDING: target, KENARI_PRIMARY_SUMMARY: "1" })
+  expect(config[0]?.summary).toBe(true)
+  const live = { account: { windows: [{ label: "Weekly", limit: 300 }] }, sections: {
+    balance: "success", quota: "success", usage: "success" }, partial: false, sectionErrors: [],
+    provenance: { quota: { scope: "account", access: "inference", capturedAt: value.capturedAt } },
+  } satisfies import("./types").AccountResponse
+  addSummary(live, "kenari", summary)
+  expect(live).toMatchObject({ account: { windows: [{ label: "Weekly", limit: 300 }],
+    offers: [{ daily: { limit: 10_000_000, remaining: 9_999_850, resets, staleAt: resets } }] },
+    provenance: { quota: { access: "inference" }, offers: { access: "snapshot" } } })
+  expect(() => parseSummary(value, "kenari", Date.parse(resets))).toThrow()
+  expect(() => parseSummary({ ...value, account: { balance: 100 } }, "kenari", now)).toThrow()
+  expect(() => parseSummary({ ...value, account: { windows: [{ ...window, used: 10_000_001 }] } }, "kenari", now)).toThrow()
 })

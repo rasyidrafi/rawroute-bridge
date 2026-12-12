@@ -1,3 +1,4 @@
+import { qwenPerk } from "../kenari"
 import { constants } from "node:fs"
 import { open } from "node:fs/promises"
 import { join } from "node:path"
@@ -5,7 +6,7 @@ import type { AccountResponse, ProviderAccount, ProviderAccountQuotaWindow } fro
 
 const labels = ["Daily allowance", "Request rate", "Current token pack", "5 hours", "Weekly", "Free models", "Pass", "Daily tokens"]
 const units = ["tokens", "requests/min", "credits", "requests", "USD"]
-export const summaryProviders = ["bynara", "tokenharbor", "longcat", "opendesign"]
+export const summaryProviders = ["kenari", "bynara", "tokenharbor", "longcat", "opendesign"]
 export const summaryMessage = "Usage summary unavailable. Check the signed-in browser and the summary sync."
 
 function invalid(): never { throw new Error(summaryMessage) }
@@ -52,6 +53,24 @@ export function parseSummary(value: unknown, provider: string, now = Date.now())
   const capturedAt = timestamp(row.capturedAt)
   const age = now - Date.parse(capturedAt)
   if (age < 0 || age >= 3600000) return invalid()
+  if (provider === "kenari") {
+    const raw = record(row.account, ["windows"])
+    if (!Array.isArray(raw.windows) || raw.windows.length > 1) return invalid()
+    const account: ProviderAccount = { offers: [] }
+    if (raw.windows.length) {
+      const daily = window(raw.windows[0])
+      const reset = Date.parse(daily.resets ?? "")
+      if (daily.label !== "Daily tokens" || daily.unit !== "tokens" || daily.limit !== qwenPerk.daily_tokens ||
+          daily.used === undefined || !Number.isSafeInteger(daily.used) || daily.used > daily.limit ||
+          reset !== (Math.floor(now / 86400000) + 1) * 86400000 || now >= Date.parse(qwenPerk.ends_at)) return invalid()
+      account.offers = [{
+        name: "Qwen4 35B A3B Uncensored", state: "automatic", models: [qwenPerk.model], endsAt: qwenPerk.ends_at,
+        daily: { limit: daily.limit, remaining: daily.limit - daily.used, resets: daily.resets!,
+          staleAt: new Date(Math.min(reset, Date.parse(capturedAt) + 3600000)).toISOString() },
+      }]
+    }
+    return { account, source: { capturedAt, access: "snapshot" as const, scope: "account" as const } }
+  }
   const raw = record(row.account, ["currency", "balance", "available", "reserved", "windows"])
   const account: ProviderAccount = {}
   for (const key of ["balance", "available", "reserved"] as const) {
@@ -87,6 +106,14 @@ export async function readSummary(provider: string, directory = process.env.BRID
 
 export function addSummary(response: AccountResponse, provider: string, summary?: ReturnType<typeof parseSummary>) {
   const { account, sections, provenance, sectionErrors } = response
+  if (provider === "kenari") {
+    if (summary?.account.offers?.length) {
+      account.offers = summary.account.offers
+      sections.offers = "success"
+      provenance.offers = summary.source
+    }
+    return
+  }
   const expected = provider === "longcat" ? ["quota"] as const : provider === "tokenharbor" ? ["balance"] as const : ["balance", "quota"] as const
   for (const section of expected) {
     if (sections[section] === "success") continue

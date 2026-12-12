@@ -203,11 +203,19 @@ A local digest alone cannot establish upstream account ownership.
 
 ## Browser-hosted usage summaries
 
-For Bynara, Token Harbor, LongCat and OpenDesign you can keep the signed-in
+For Kenari, Bynara, Token Harbor, LongCat and OpenDesign you can keep the signed-in
 session on another computer. Pair one local key per provider with
 `<PROVIDER>_PRIMARY_BINDING` and `<PROVIDER>_PRIMARY_SUMMARY=1`. Omit the
 cookie and subject for that binding. The browser host pins the expected
 identity at enrollment and transfers only selected amounts, limits and times.
+
+Kenari supports summary-only bindings for its [subscriber event](https://kenari.id/overview).
+Use `KENARI_PRIMARY_BINDING` and `KENARI_PRIMARY_SUMMARY=1` for the key in
+the enrolled workspace. The browser reads the daily Qwen allowance. The
+inference key still supplies balance, plan limits and usage. Input and output
+share 10 million free tokens per workspace daily until 07:00 WIB on December
+18, 2026. The public catalog keeps the paid fallback and its separate sale.
+The counter expires at the next 07:00 WIB reset or after one hour.
 
 Mount a private directory read-only at `BRIDGE_USAGE_DIR` (Compose uses
 `/usage`). The [reader](account/summary.ts) accepts one regular owner-only

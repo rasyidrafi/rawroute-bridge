@@ -7,6 +7,7 @@ export function catalogView(catalog: Record<string, unknown>, url: URL) {
   // Re-evaluate expiration even when the upstream is offline.
   for (const provider of Object.values(catalog) as Provider[]) {
     for (const m of Object.values(provider.models)) {
+      if (m.x_subscriber_perk && now >= Date.parse(m.x_subscriber_perk.ends_at)) delete m.x_subscriber_perk;
       if (m.x_offer?.ends_at && now >= Date.parse(m.x_offer.ends_at)) {
         delete m.x_offer;
         delete m.cost;
@@ -38,7 +39,7 @@ export function catalogView(catalog: Record<string, unknown>, url: URL) {
       };
       models[id] = { ...model, id };
       const text = m.cost?.text;
-      entries[m.id] = { ...model, id: m.id, canonical_model_id: id, x_promotion: m.x_promotion, x_offer: m.x_offer,
+      entries[m.id] = { ...model, id: m.id, canonical_model_id: id, x_promotion: m.x_promotion, x_offer: m.x_offer, x_subscriber_perk: m.x_subscriber_perk,
         cost: text && { input: text.input?.price, output: text.output?.price,
           cache_read: text.input?.cache?.read, cache_write: text.input?.cache?.write } };
     }

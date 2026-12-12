@@ -1,6 +1,13 @@
 import { promotion, textPricing, type Rates } from "./promotion"
 import { catalogJSON } from "./sources"
 
+// Kenari overview announcement. The allowance is shared by a subscribed
+// workspace. Keep its paid fallback and any independent promotion intact.
+export const qwenPerk = {
+  model: "qwen4-35b-a3b-uncensored", daily_tokens: 10_000_000,
+  ends_at: "2026-12-18T00:00:00.000Z", reset_utc_hour: 0,
+} as const
+
 const kenari = {
   id: "kenari", name: "Kenari", api: "https://kenari.id/v1", doc: "https://kenari.id/docs",
   npm: "@ai-sdk/openai-compatible", env: ["KENARI_API_KEY"],
@@ -103,6 +110,7 @@ export function convertKenari(catalog: unknown, pricing: unknown, now = Date.now
         reasoning: typeof model.reasoning === "boolean" ? { supported: model.reasoning } : undefined,
       },
       api: { [api]: { base_url: kenari.api, sdk: { aisdk: kenari.npm } } },
+      ...(id === qwenPerk.model && now < Date.parse(qwenPerk.ends_at) ? { x_subscriber_perk: qwenPerk } : {}),
       ...(item ? type === "chat" ? tokenPricing(item, usd, now) : mediaPricing(item, usd) : {}),
     }
   }
