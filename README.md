@@ -1,7 +1,7 @@
 # rawroute-bridge
 
 A Bun server for a custom models.dev v2 catalog. It combines local TOML entries
-with seven public provider feeds. A private Unix socket also supports account reads.
+with nine public provider feeds. A private Unix socket also supports account reads.
 
 Run `bun install` and `bun start`. The default endpoint is
 `http://127.0.0.1:3000/experimental/v2.0/api.json`. Set HOST and PORT to
@@ -59,6 +59,7 @@ sync cannot replace stored linked prices and promotional cutoffs.
 | ID | Public data | Coverage |
 | --- | --- | --- |
 | `tokenharbor` | [Model page](https://tokenharbor.ai/models) | JSON from Flight scripts, exact aliases including speed variants and separate free routes, verified context thresholds |
+| `tokenrouter` | [Model page](https://www.tokenrouter.com/models) and its public pricing API | Exact IDs, default-group rates, context tiers and campaign badges. API rates already include discounts. Fixed media charges are separate from token prices. |
 | `longcat` | [Pricing](https://longcat.ai/platform/docs/pricing/longcat-2.5) | LongCat-2.5 text rates only |
 | `meta` | [Rate sheet](https://dev.meta.ai/docs/pricing-rate-limits) | Muse Ember 1.1 standard and dated free rates only |
 | `opendesign` | [Price feed](https://amr-api.open-design.ai/api/v1/public/model-prices) | Text routes with USD rates and long-context pricing |

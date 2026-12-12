@@ -1,3 +1,4 @@
+import { fetchTokenRouter } from "./tokenrouter";
 import { fetchLongCat } from "./longcat";
 import { fetchMeta } from "./meta";
 import { fetchOpenDesign } from "./opendesign";
@@ -89,6 +90,7 @@ export const catalogAdapters: CatalogAdapter[] = [
   { source: "nousModels", load: fetchNous },
   { source: "openrouterModels", load: fetchOpenRouter },
   { source: "tokenharborModels", load: fetchTokenHarbor },
+  { source: "tokenrouterPricing", load: fetchTokenRouter },
 ];
 
 if (import.meta.main) {

@@ -17,6 +17,8 @@ export const sources = {
   kenariBalance: { provider: "kenari", url: "https://kenari.id/v1/account/balance", access: "inference", scope: "account" },
   kenariQuota: { provider: "kenari", url: "https://kenari.id/v1/account/quota", access: "inference", scope: "account" },
   kenariUsage: { provider: "kenari", url: "https://kenari.id/v1/usage?range=30d", access: "inference", scope: "key" },
+  tokenrouterPricing: { provider: "tokenrouter", url: "https://tokenrouter-backend-api.tokenrouter.com/backend-api/api/pricing?sort_type=1", access: "public", scope: "provider" },
+  tokenrouterPage: { provider: "tokenrouter", url: "https://www.tokenrouter.com/models/", access: "public", scope: "provider" },
   tokenharborModels: { provider: "tokenharbor", url: "https://tokenharbor.ai/models", access: "public", scope: "provider" },
   metaPricing: { provider: "meta", url: "https://dev.meta.ai/docs/pricing-rate-limits", access: "public", scope: "provider" },
   longcatPricing: { provider: "longcat", url: "https://longcat.ai/platform/docs/pricing/longcat-2.5", access: "public", scope: "provider" },
