@@ -1,3 +1,4 @@
+import { catalogJSON } from "./sources";
 import { promotion, textPricing } from "./promotion";
 const origin = "https://router.bynara.id";
 export const bynara = {
@@ -11,7 +12,7 @@ function amount(value: unknown): number {
   return value;
 }
 
-export function convertPricing(payload: unknown, allowed?: Set<string>, images?: Map<string, number>) {
+export function convertPricing(payload: unknown, images?: Map<string, number>) {
   const { data, usd_to_idr } = payload as Record<string, unknown>;
   const rate = amount(usd_to_idr);
   if (!rate || !Array.isArray(data)) throw new Error("Invalid Bynara pricing");
@@ -21,7 +22,6 @@ export function convertPricing(payload: unknown, allowed?: Set<string>, images?:
     const id = row.alias;
     if (typeof id !== "string" || !id.trim() || Object.hasOwn(models, id))
       throw new Error("Invalid Bynara alias");
-    if (allowed && !allowed.has(id)) continue;
     if (row.supports_transcription || row.supports_video_generation) continue;
     const image = row.supports_image_generation === true;
     const input = ["text"];
@@ -54,62 +54,22 @@ export function convertPricing(payload: unknown, allowed?: Set<string>, images?:
         : { "chat-completions": { base_url: bynara.api, sdk: { aisdk: bynara.npm } } },
     };
   }
-  if (!data.length || (!allowed && !Object.keys(models).length)) throw new Error("Empty Bynara catalog");
+  if (!data.length || !Object.keys(models).length) throw new Error("Empty Bynara catalog");
   return { ...bynara, models };
 }
 
-export async function fetchBynara(key?: string) {
-  async function get<T = { id: string }>(path: string, token?: string) {
-    const response = await fetch(origin + path, {
-      redirect: "error", signal: AbortSignal.timeout(10000),
-      headers: token ? { Authorization: "Bearer " + token } : {},
-    });
-    if (!response.ok) throw new Error("Bynara HTTP " + response.status);
-    return await response.json() as { data: T[] };
-  }
-  const [pricing, access, imagePricing] = await Promise.all([
-    get("/api/pricing"), key ? get("/v1/models", key) : undefined,
-    get<{ alias: string; prices: { price_credits: number }[] }>("/api/image-pricing").catch(() => undefined),
+export async function fetchBynara() {
+  const [pricing, imagePricing] = await Promise.all([
+    catalogJSON("bynaraPricing"),
+    catalogJSON("bynaraImages").catch(() => undefined),
   ]);
   const images = new Map<string, number>();
-  for (const row of imagePricing?.data ?? []) {
-    const prices = new Set(row.prices.map(p => p.price_credits));
-    if (prices.size === 1) images.set(row.alias, row.prices[0]!.price_credits);
+  const rows = (imagePricing as { data?: unknown })?.data;
+  for (const row of Array.isArray(rows) ? rows : []) {
+    if (typeof row?.alias !== "string" || !Array.isArray(row.prices)) continue;
+    const prices = new Set(row.prices.map((p: { price_credits?: number }) => p?.price_credits));
+    const price = row.prices[0]?.price_credits;
+    if (prices.size === 1 && Number.isFinite(price) && price >= 0) images.set(row.alias, price);
   }
-  return convertPricing(pricing, access && new Set(access.data.map(m => m.id)), images);
-}
-
-// A single refresh loop per server. Keep serving the last good snapshot during refresh.
-export function cachedBynara(load: typeof fetchBynara, now = Date.now) {
-  let last: Awaited<ReturnType<typeof load>> | undefined;
-  let pending: Promise<void> | undefined;
-  let staleUntil = 0, retries = 0, stopped = false;
-  let timer: ReturnType<typeof setTimeout>;
-  function refresh(): Promise<void> {
-    if (pending) return pending;
-    clearTimeout(timer);
-    pending = Promise.resolve().then(() => load()).then(value => {
-      last = value;
-      staleUntil = now() + 3_600_000;
-      retries = 0;
-    }).catch(() => {
-      retries++;
-      console.warn("Bynara refresh failed");
-    }).finally(() => {
-      pending = undefined;
-      const delay = retries ? Math.min(300_000, 30_000 * 2 ** (retries - 1)) : 300_000;
-      if (!stopped) timer = setTimeout(refresh, delay).unref();
-    });
-    return pending;
-  }
-  void refresh();
-  return {
-    refresh,
-    stop() { stopped = true; clearTimeout(timer); },
-    async get() {
-      if (!last) await pending;
-      if (!last || now() >= staleUntil) return undefined;
-      return last;
-    },
-  };
+  return convertPricing(pricing, images);
 }

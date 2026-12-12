@@ -5,3 +5,14 @@
 !bynara.ts
 !providers
 !providers/**
+
+!account
+!account/**
+account/*.test.ts
+!sources.ts
+!kenari.ts
+!longcat.ts
+!meta.ts
+!opendesign.ts
+!openrouter.ts
+!tokenharbor.ts

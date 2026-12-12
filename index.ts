@@ -1,5 +1,13 @@
-import { cachedBynara, fetchBynara } from "./bynara";
-import { catalogView } from "./catalog";
+import { fetchLongCat } from "./longcat";
+import { fetchMeta } from "./meta";
+import { fetchOpenDesign } from "./opendesign";
+import { fetchOpenRouter } from "./openrouter";
+import { fetchTokenHarbor } from "./tokenharbor";
+import { fetchKenari } from "./kenari";
+import { bindings } from "./account/bindings";
+import { account, capabilities } from "./account";
+import { fetchBynara } from "./bynara";
+import { catalogView, cachedCatalog, type CatalogAdapter } from "./catalog";
 
 import { join } from "node:path";
 import { readdirSync, rmSync } from "node:fs";
@@ -34,13 +42,18 @@ export async function loadCatalog(root: string) {
   return catalog;
 }
 
-export async function serve(root: string, port: number, hostname: string, source?: typeof fetchBynara, unix?: string) {
+export async function serve(root: string, port: number, hostname: string, adapters: CatalogAdapter[] = [], unix?: string, accountFetch = fetch) {
   const local = await loadCatalog(root);
-  const remote = source && cachedBynara(source);
+  const config = unix ? bindings(process.env) : [];
+  const remote = adapters.map(adapter => cachedCatalog(adapter));
   async function catalog(request: Request) {
-    const provider = await remote?.get();
-    if (remote && !provider) return Response.json({ error: "Bynara unavailable" }, { status: 503 });
-    const body = JSON.stringify(catalogView(provider ? { ...local, bynara: provider } : local, new URL(request.url)));
+    const entries = { ...local };
+    for (const provider of await Promise.all(remote.map(cache => cache.get()))) {
+      if (provider) entries[provider.id] = provider;
+    }
+    if (remote.length && !Object.keys(entries).length)
+      return Response.json({ error: "Catalog unavailable" }, { status: 503 });
+    const body = JSON.stringify(catalogView(entries, new URL(request.url)));
     const etag = '"' + Bun.SHA256.hash(body, "hex") + '"';
     const headers = { "Content-Type": "application/json", "Cache-Control": "private, no-cache", ETag: etag };
     return request.headers.get("If-None-Match") === etag
@@ -50,6 +63,8 @@ export async function serve(root: string, port: number, hostname: string, source
   const server = Bun.serve({
     ...(unix ? { unix } : { port, hostname }),
     routes: {
+      "/v1/account/providers": { GET: request => unix ? capabilities(request, config) : new Response(null, { status: 404 }) },
+      "/v1/account": { POST: request => unix ? account(request, config, accountFetch) : new Response(null, { status: 404 }) },
       "/experimental/v2.0/api.json": { GET: catalog },
       "/api.json": { GET: catalog },
       "/models.json": { GET: catalog },
@@ -61,13 +76,23 @@ export async function serve(root: string, port: number, hostname: string, source
   });
   return {
     url: server.url,
-    stop(force?: boolean) { remote?.stop(); return server.stop(force); },
+    stop(force?: boolean) { for (const cache of remote) cache.stop(); return server.stop(force); },
   };
 }
+
+export const catalogAdapters: CatalogAdapter[] = [
+  { source: "bynaraPricing", load: fetchBynara },
+  { source: "kenariPricing", load: fetchKenari },
+  { source: "longcatPricing", load: fetchLongCat },
+  { source: "metaPricing", load: fetchMeta },
+  { source: "opendesignPricing", load: fetchOpenDesign },
+  { source: "openrouterModels", load: fetchOpenRouter },
+  { source: "tokenharborModels", load: fetchTokenHarbor },
+];
 
 if (import.meta.main) {
   const server = await serve(join(import.meta.dir, "providers"),
     Number(process.env.PORT ?? 3000), process.env.HOST ?? "127.0.0.1",
-    () => fetchBynara(process.env.BYNARA_API_KEY?.trim()), process.env.BRIDGE_SOCKET);
+    catalogAdapters, process.env.BRIDGE_SOCKET);
   console.log(process.env.BRIDGE_SOCKET || new URL("/experimental/v2.0/api.json", server.url).href);
 }

@@ -1,4 +1,4 @@
-export type Rates = { input: number; output: number; cache_read?: number };
+export type Rates = { input: number; output: number; cache_read?: number; cache_write?: number };
 export type Promotion = {
   ends_at: string;
   list: Rates;
@@ -7,7 +7,7 @@ export type Promotion = {
 
 export function promotion(current: Rates, list: Rates, ends: string): Promotion {
   const discount_percent: Partial<Rates> = {};
-  for (const key of ["input", "output", "cache_read"] as const) {
+  for (const key of ["input", "output", "cache_read", "cache_write"] as const) {
     const base = list[key], price = current[key];
     if (base && price != null && price < base)
       discount_percent[key] = Number(((1 - price / base) * 100).toFixed(6));
@@ -16,7 +16,7 @@ export function promotion(current: Rates, list: Rates, ends: string): Promotion 
 }
 
 export function textPricing(current: Rates, promo?: Promotion, now = Date.now()) {
-  const cache = (rates: Rates) => rates.cache_read == null ? undefined : { read: rates.cache_read };
+  const cache = (rates: Rates) => rates.cache_read == null && rates.cache_write == null ? undefined : { read: rates.cache_read, write: rates.cache_write };
   const active = promo && now < Date.parse(promo.ends_at) ? promo : undefined;
   const rates = active ? current : promo?.list ?? current;
   // models.dev date comparisons use calendar dates. The extension carries the exact instant.

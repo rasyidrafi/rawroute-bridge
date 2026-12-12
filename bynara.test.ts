@@ -1,6 +1,6 @@
-import { catalogView } from "./catalog";
+import { catalogView, cachedCatalog } from "./catalog";
 import { expect, test } from "bun:test";
-import { cachedBynara, convertPricing } from "./bynara";
+import { convertPricing } from "./bynara";
 import { serve } from "./index";
 
 const chat = { alias: "a", display_name: "A", input_credit_per_1k: 10,
@@ -8,34 +8,19 @@ const chat = { alias: "a", display_name: "A", input_credit_per_1k: 10,
   supports_pdf_input: true, reasoning: true };
 const payload = { usd_to_idr: 20000, data: [chat, { alias: "b", supports_image_generation: true }] };
 
-test("validates prices and restricts access by exact alias", () => {
-  expect(Object.keys(convertPricing(payload, new Set(["a"])).models)).toEqual(["a"]);
+test("validates public prices and preserves the full catalog", () => {
+  expect(Object.keys(convertPricing(payload).models)).toEqual(["a", "b"]);
   expect(() => convertPricing({ ...payload, usd_to_idr: 0 })).toThrow();
   expect(() => convertPricing({ ...payload, data: [chat, chat] })).toThrow();
-  expect(convertPricing(payload, new Set()).models).toEqual({});
   expect(() => convertPricing({ ...payload, data: [] })).toThrow();
-});
-
-test("a successful access refresh removes every previously visible alias", async () => {
-  const allowed = new Set(["a"]);
-  const cache = cachedBynara(async () => convertPricing(payload, allowed));
-  try {
-    expect((await cache.get())?.models).toHaveProperty("a");
-    allowed.clear();
-    await cache.refresh();
-    expect((await cache.get())?.models).toEqual({});
-    allowed.add("unlisted");
-    await cache.refresh();
-    expect((await cache.get())?.models).toEqual({});
-  } finally { cache.stop(); }
 });
 
 test("coalesces refreshes, retries and bounds stale responses", async () => {
   let time = 0, calls = 0;
-  const cache = cachedBynara(async () => {
+  const cache = cachedCatalog({ source: "bynaraPricing", load: async () => {
     if (++calls > 1) throw new Error();
     return convertPricing(payload);
-  }, () => time);
+  } }, () => time);
   const [first, second] = await Promise.all([cache.get(), cache.get()]);
   expect(first).toBe(second);
   expect(calls).toBe(1);
@@ -50,11 +35,11 @@ test("coalesces refreshes, retries and bounds stale responses", async () => {
 });
 
 test("serves local and Bynara models across catalog formats", async () => {
-  const server = await serve(import.meta.dir + "/examples", 0, "127.0.0.1", async () => convertPricing(payload));
+  const server = await serve(import.meta.dir + "/examples", 0, "127.0.0.1", [{ source: "bynaraPricing", load: async () => convertPricing(payload) }]);
   const get = async (path: string) => (await fetch(new URL(path, server.url))).json();
   try {
     expect(await get("/experimental/v2.0/api.json")).toMatchObject({
-      demo: { id: "demo" }, bynara: { env: ["BYNARA_API_KEY"], models: {
+      demo: { id: "demo" }, bynara: { x_catalog: { scope: "provider", access: "public" }, env: ["BYNARA_API_KEY"], models: {
         a: { limit: { context: 32000 }, modalities: { input: ["text", "application/pdf"] },
           cost: { text: { input: { price: 0.5, cache: { read: 0.1 } }, output: { price: 2 } } } },
         b: { type: "image" },
