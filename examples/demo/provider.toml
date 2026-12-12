@@ -1,0 +1,2 @@
+name = "Demo Provider"
+env = ["DEMO_API_KEY"]
