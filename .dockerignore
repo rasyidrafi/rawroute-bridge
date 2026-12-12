@@ -16,3 +16,4 @@ account/*.test.ts
 !opendesign.ts
 !openrouter.ts
 !tokenharbor.ts
+!tokenrouter.ts
