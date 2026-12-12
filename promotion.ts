@@ -5,14 +5,18 @@ export type Promotion = {
   discount_percent: Partial<Rates>;
 };
 
-export function promotion(current: Rates, list: Rates, ends: string): Promotion {
+export function discountRates(current: Rates, list: Rates) {
   const discount_percent: Partial<Rates> = {};
   for (const key of ["input", "output", "cache_read", "cache_write"] as const) {
     const base = list[key], price = current[key];
     if (base && price != null && price < base)
       discount_percent[key] = Number(((1 - price / base) * 100).toFixed(6));
   }
-  return { ends_at: new Date(ends).toISOString(), list, discount_percent };
+  return { list, discount_percent };
+}
+
+export function promotion(current: Rates, list: Rates, ends: string): Promotion {
+  return { ends_at: new Date(ends).toISOString(), ...discountRates(current, list) };
 }
 
 export function textPricing(current: Rates, promo?: Promotion, now = Date.now()) {

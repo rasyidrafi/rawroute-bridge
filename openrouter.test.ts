@@ -94,3 +94,17 @@ test("Nous keeps its own endpoint, prices and public metadata", () => {
   expect(JSON.stringify(provider)).not.toMatch(/balance|openrouter/)
   expect(() => convertNous({ data: [] })).toThrow("Nous Portal")
 })
+
+test("Nous distinguishes verified discounts, free variants and ordinary pricing without guessing expiry", () => {
+  const original = { prompt: "0.000001", completion: "0.000004", private: "hidden" }
+  const { models } = convertNous({ data: [
+    { id: "sale", expiration_date: "2099-01-01", pricing: { prompt: "0.0000001", completion: "0.000002", original } },
+    { id: "sale:free", pricing: { prompt: "0", completion: "0" } },
+    { id: "normal", pricing: { ...original, original } },
+  ] })
+  expect(models.sale).toMatchObject({ x_offer: { kind: "discount", list: { input: 1, output: 4 },
+    discount_percent: { input: 90, output: 50 } } })
+  expect(models["sale:free"]).toMatchObject({ x_offer: { kind: "free" } })
+  expect(JSON.stringify(models.normal)).not.toContain("x_offer")
+  expect(JSON.stringify(models)).not.toMatch(/hidden|ends_at/)
+})

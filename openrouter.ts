@@ -1,3 +1,4 @@
+import { discountRates } from "./promotion"
 import { catalogJSON } from "./sources"
 
 const openrouter = {
@@ -69,6 +70,23 @@ function tokenCost(pricing: Row | null | undefined) {
   } }
 }
 
+function nousRates(row: Row | undefined) {
+  if (!row) return
+  const input = perMillion(row.prompt), output = perMillion(row.completion)
+  if (input === undefined || output === undefined) return
+  return { input, output, cache_read: perMillion(row.input_cache_read), cache_write: perMillion(row.input_cache_write) }
+}
+
+function nousOffer(pricing: Row | null | undefined) {
+  if (!pricing || (pricing.discount != null && pricing.discount !== 0) || (Array.isArray(pricing.overrides) && pricing.overrides.length)) return
+  const current = nousRates(pricing)
+  if (!current) return
+  const list = nousRates(object(pricing.original))
+  const rates = list && discountRates(current, list)
+  if (!current.input && !current.output) return { kind: "free", ...rates }
+  if (rates && Object.keys(rates.discount_percent).length) return { kind: "discount", ...rates }
+}
+
 function convertCatalog(payload: unknown, provider: typeof openrouter) {
   const data = object(payload)?.data
   if (!Array.isArray(data) || !data.length) throw new Error(`Empty or invalid ${provider.name} catalog`)
@@ -85,6 +103,8 @@ function convertCatalog(payload: unknown, provider: typeof openrouter) {
     const parameters = Array.isArray(model.supported_parameters) ? model.supported_parameters : undefined
     const endpoints = Array.isArray(model.endpoints) ? model.endpoints : undefined
     const pricing = sourcePricing(model.pricing)
+    const original = object(object(model.pricing)?.original)
+    if (provider === nous && pricing && original) pricing.original = pick(original, priceFields)
     models[id] = {
       id,
       name: typeof model.name === "string" ? model.name : id,
@@ -102,6 +122,7 @@ function convertCatalog(payload: unknown, provider: typeof openrouter) {
         ? { "chat-completions": { base_url: provider.api, sdk: { aisdk: provider.npm } } }
         : undefined,
       cost: tokenCost(pricing),
+      x_offer: provider === nous ? nousOffer(pricing) : undefined,
       [`x_${provider.id}`]: { ...pick(model, provider === nous ? [...metadata, "aliases", "frontier", "synthesizedFreeVariant"] : metadata), pricing },
     }
   }

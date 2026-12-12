@@ -62,7 +62,7 @@ sync cannot replace stored linked prices and promotional cutoffs.
 | `longcat` | [Pricing](https://longcat.ai/platform/docs/pricing/longcat-2.5) | LongCat-2.5 text rates only |
 | `meta` | [Rate sheet](https://dev.meta.ai/docs/pricing-rate-limits) | Muse Ember 1.1 standard and dated free rates only |
 | `opendesign` | [Price feed](https://amr-api.open-design.ai/api/v1/public/model-prices) | Text routes with USD rates and long-context pricing |
-| `nous` | [Nous Portal](https://inference-api.nousresearch.com/v1/models) | Public model IDs, capabilities and per-token prices. Conditional pricing stays in `x_nous`. Listing a model does not establish key access, plan, balance or quota. |
+| `nous` | [Nous Portal](https://inference-api.nousresearch.com/v1/models) | Public model IDs, capabilities and per-token prices. Conditional pricing stays in `x_nous`. Undated `x_offer` entries carry free status or original rates and component discounts until the snapshot goes stale. Listing a model does not establish key access, plan, balance or quota. |
 | `openrouter` | [Model API](https://openrouter.ai/api/v1/models) | Base rates and public metadata. RawRoute excludes batch-only additions and retains existing upstream rates for overlaps. Conditional prices remain in `x_openrouter`. |
 
 ## Catalog freshness
