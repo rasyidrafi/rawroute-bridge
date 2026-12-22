@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import { serve } from "./index";
 
 test("serves custom models in the v2 catalog only on the catalog route", async () => {
@@ -63,4 +63,82 @@ test("cached temporary free rates with no verified list disappear at expiry", as
     expect(view).not.toContain("x_offer")
     expect(view).not.toContain('"cost"')
   }
+})
+
+test("catalog ETag honors RFC 9110 If-None-Match forms", async () => {
+  const server = await serve(import.meta.dir + "/examples", 0, "127.0.0.1");
+  try {
+    const url = new URL("/api.json", server.url);
+    const first = await fetch(url);
+    const etag = first.headers.get("etag")!;
+    await first.arrayBuffer();
+    expect(etag).toMatch(/^"[^"]+"$/);
+    for (const inm of [etag, `"other", ${etag}`, "*", `W/${etag}`]) {
+      expect((await fetch(url, { headers: { "if-none-match": inm } })).status).toBe(304);
+    }
+    expect((await fetch(url, { headers: { "if-none-match": '"stale"' } })).status).toBe(200);
+  } finally { server.stop(true); }
+})
+
+test("rendered catalog cache is keyed by route and type only", async () => {
+  const server = await serve(import.meta.dir + "/examples", 0, "127.0.0.1");
+  try {
+    const base = new URL("/api.json", server.url);
+    const plain = await (await fetch(base)).text();
+    // Unrelated query params do not change the view: same body and ETag.
+    const noisy = await fetch(new URL("/api.json?utm_source=x", server.url));
+    expect(noisy.headers.get("etag")).toBe((await fetch(base)).headers.get("etag"));
+    expect(await noisy.text()).toBe(plain);
+    // A different type is a different representation.
+    const image = await fetch(new URL("/api.json?type=image", server.url));
+    expect(await image.text()).not.toBe(plain);
+  } finally { server.stop(true); }
+})
+
+test("expiry transitions apply on the request after the boundary", async () => {
+  // A timed free offer whose boundary passes between requests must vanish
+  // (with its temporary cost) even though the provider snapshot is reused.
+  const expiry = Date.now() + 60_000;
+  const soon = new Date(expiry).toISOString();
+  const server = await serve(import.meta.dir + "/examples", 0, "127.0.0.1", [{
+    source: "tokenharborModels",
+    load: async () => ({ id: "tokenharbor", models: {
+      free: { id: "free", name: "Free", x_offer: { kind: "free", ends_at: soon },
+        cost: { text: { input: { price: 0 }, output: { price: 0 } } } },
+    } }),
+  }]);
+  const clock = spyOn(Date, "now").mockReturnValue(expiry - 1);
+  try {
+    const url = new URL("/experimental/v2.0/api.json", server.url);
+    const freeOf = (body: string) => JSON.parse(body).tokenharbor.models.free;
+    expect(freeOf(await (await fetch(url)).text()).x_offer).toBeDefined();
+    expect(freeOf(await (await fetch(url)).text()).cost).toBeDefined();
+    // An uncached variant must not reset the deadline for the cached view.
+    await (await fetch(new URL("/api.json?type=unknown", server.url))).text();
+    clock.mockReturnValue(expiry);
+    const after = freeOf(await (await fetch(url)).text());
+    expect(after.x_offer).toBeUndefined();
+    expect(after.cost).toBeUndefined();
+  } finally { clock.mockRestore(); server.stop(true); }
+})
+
+test("an already-expired offer is stripped on every route and request", async () => {
+  // catalogView mutates the entries it renders. Serving must render from a
+  // clone so the stripped fields never leak into (or damage) the shared
+  // provider snapshot another route reads.
+  const server = await serve(import.meta.dir + "/examples", 0, "127.0.0.1", [{
+    source: "tokenharborModels",
+    load: async () => ({ id: "tokenharbor", models: {
+      free: { id: "free", name: "Free", x_offer: { kind: "free", ends_at: "2000-01-01T00:00:00Z" },
+        cost: { text: { input: { price: 0 }, output: { price: 0 } } } },
+    } }),
+  }]);
+  try {
+    for (const path of ["/experimental/v2.0/api.json", "/api.json", "/experimental/v2.0/api.json"]) {
+      const free = JSON.parse(await (await fetch(new URL(path, server.url))).text())
+        .tokenharbor?.models?.free;
+      expect(free?.x_offer).toBeUndefined();
+      expect(free?.cost).toBeUndefined();
+    }
+  } finally { server.stop(true); }
 })
