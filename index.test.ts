@@ -154,10 +154,29 @@ test("expiry transitions apply on the request after the boundary", async () => {
   } finally { clock.mockRestore(); server.stop(true); }
 })
 
+test("snapshot expiry preserves source models and matches clone-based response bytes", async () => {
+  const { catalogView, indexSnapshot, projectCatalog } = await import("./catalog");
+  const past = "2000-01-01T00:00:00Z";
+  const future = "2100-01-01T00:00:00Z";
+  const sale = Object.freeze({ id: "sale", name: "Sale", cost: { text: { input: { price: 0 } } },
+    x_offer: { ends_at: past }, x_subscriber_perk: { ends_at: future },
+    x_promotion: { ends_at: past, list: { input: 2, output: 3 } } });
+  const regular = { id: "regular", name: "Regular" };
+  const source = { p: Object.freeze({ id: "p", models: Object.freeze({ sale, regular }) }) };
+  const original = structuredClone(source);
+  const snapshot = { ...source };
+  expect(indexSnapshot(snapshot, Date.now(), new Set())).toBe(Date.parse(future));
+  expect(snapshot.p.models.regular).toBe(regular);
+  expect(snapshot.p.models.sale).not.toBe(sale);
+  for (const path of ["/experimental/v2.0/api.json", "/api.json", "/models.json", "/catalog.json"]) {
+    const url = new URL(path, "http://localhost");
+    expect(JSON.stringify(projectCatalog(snapshot, url)))
+      .toBe(JSON.stringify(catalogView(structuredClone(original), url)));
+  }
+  expect(source).toEqual(original);
+});
+
 test("an already-expired offer is stripped on every route and request", async () => {
-  // catalogView mutates the entries it renders. Serving must render from a
-  // clone so the stripped fields never leak into (or damage) the shared
-  // provider snapshot another route reads.
   const server = await serve(import.meta.dir + "/examples", 0, "127.0.0.1", [{
     source: "tokenharborModels",
     load: async () => ({ id: "tokenharbor", models: {

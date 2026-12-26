@@ -8,7 +8,7 @@ import { fetchKenari } from "./kenari";
 import { bindings } from "./account/bindings";
 import { account, capabilities } from "./account";
 import { fetchBynara } from "./bynara";
-import { catalogView, cachedCatalog, type CatalogAdapter, type Provider } from "./catalog";
+import { indexSnapshot, projectCatalog, cachedCatalog, type CatalogAdapter, type Provider } from "./catalog";
 
 import { join } from "node:path";
 import { readdirSync, rmSync } from "node:fs";
@@ -69,21 +69,6 @@ export async function serve(root: string, port: number, hostname: string, adapte
   let entries = local;
   let renderedSource: unknown[] | undefined;
   let renderedExpires = Infinity;
-  // Use the time before rendering so a boundary crossed during rendering is not lost.
-  function indexSnapshot(entries: Record<string, unknown>, now: number): number {
-    snapshotTypes.clear();
-    let soonest = Infinity;
-    for (const provider of Object.values(entries) as { models: Record<string, any> }[]) {
-      for (const model of Object.values(provider.models)) {
-        snapshotTypes.add(model.type ?? "chat");
-        for (const end of [model?.x_promotion?.ends_at, model?.x_offer?.ends_at, model?.x_subscriber_perk?.ends_at]) {
-          const at = typeof end === "string" ? Date.parse(end) : NaN;
-          if (Number.isFinite(at) && at > now && at < soonest) soonest = at;
-        }
-      }
-    }
-    return soonest;
-  }
   function sameSource(a: unknown[] | undefined, b: unknown[]): boolean {
     return !!a && a.length === b.length && a.every((value, i) => value === b[i]);
   }
@@ -115,7 +100,7 @@ export async function serve(root: string, port: number, hostname: string, adapte
         snapshotTypes.clear();
         return Response.json({ error: "Catalog unavailable" }, { status: 503 });
       }
-      renderedExpires = indexSnapshot(next, now);
+      renderedExpires = indexSnapshot(next, now, snapshotTypes);
       renderedSource = providers;
       entries = next;
     }
@@ -127,8 +112,7 @@ export async function serve(root: string, port: number, hostname: string, adapte
     else if (!snapshotTypes.has(type)) key = url.pathname + ":empty";
     const cached = key && rendered.get(key);
     if (cached) return respond(request, cached);
-    // catalogView applies expiry by mutating models; isolate the source snapshot.
-    const body = JSON.stringify(catalogView(structuredClone(entries), url));
+    const body = JSON.stringify(projectCatalog(entries, url));
     // Encode once; every response can share the immutable UTF-8 bytes.
     const hit: Rendered = { body: new Blob([body]), etag: '"' + Bun.SHA256.hash(body, "hex") + '"' };
     if (key) rendered.set(key, hit);
