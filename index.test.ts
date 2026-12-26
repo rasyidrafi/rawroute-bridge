@@ -95,6 +95,38 @@ test("rendered catalog cache is keyed by route and type only", async () => {
   } finally { server.stop(true); }
 })
 
+test("concurrent catalog hits preserve route-specific bytes and validators", async () => {
+  const server = await serve(import.meta.dir + "/examples", 0, "127.0.0.1", [{
+    source: "tokenharborModels",
+    load: async () => ({ id: "tokenharbor", models: {
+      chat: { id: "chat", name: "模型✨" },
+      audio: { id: "audio", name: "Audio", type: "audio" },
+    } }),
+  }]);
+  try {
+    const get = (path: string, etag?: string) => fetch(new URL(path, server.url), {
+      headers: etag ? { "if-none-match": etag } : {},
+    });
+    const first = await get("/api.json");
+    const tag = first.headers.get("etag")!;
+    const body = await first.text();
+    expect(body).toContain("模型✨");
+    expect(tag).toBe('"' + Bun.SHA256.hash(body, "hex") + '"');
+    await Promise.all(Array.from({ length: 12 }, async (_, i) => {
+      if (i % 3 === 0) expect(await (await get("/api.json")).text()).toBe(body);
+      else if (i % 3 === 1) expect(await (await get("/models.json", tag)).json())
+        .toMatchObject({ "tokenharbor/chat": { name: "模型✨" } });
+      else expect(await (await get("/catalog.json", tag)).json())
+        .toMatchObject({ providers: JSON.parse(body), models: { "tokenharbor/chat": { name: "模型✨" } } });
+    }));
+    expect(await (await get("/models.json?type=missing")).json()).toEqual({});
+    expect(await (await get("/models.json?type=other")).json()).toEqual({});
+    expect(await (await get("/api.json?type=other")).json()).toMatchObject({ demo: { models: {} } });
+    expect(await (await get("/models.json?type=audio")).json())
+      .toMatchObject({ "tokenharbor/audio": { name: "Audio" } });
+  } finally { server.stop(true); }
+});
+
 test("expiry transitions apply on the request after the boundary", async () => {
   // A timed free offer whose boundary passes between requests must vanish
   // (with its temporary cost) even though the provider snapshot is reused.

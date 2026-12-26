@@ -8,7 +8,7 @@ import { fetchKenari } from "./kenari";
 import { bindings } from "./account/bindings";
 import { account, capabilities } from "./account";
 import { fetchBynara } from "./bynara";
-import { catalogView, cachedCatalog, type CatalogAdapter } from "./catalog";
+import { catalogView, cachedCatalog, type CatalogAdapter, type Provider } from "./catalog";
 
 import { join } from "node:path";
 import { readdirSync, rmSync } from "node:fs";
@@ -62,16 +62,20 @@ export async function serve(root: string, port: number, hostname: string, adapte
   const local = await loadCatalog(root);
   const config = unix ? bindings(process.env) : [];
   const remote = adapters.map(adapter => cachedCatalog(adapter));
-  type Rendered = { body: string; etag: string };
+  type Rendered = { body: Blob; etag: string };
   const rendered = new Map<string, Rendered>();
   const knownTypes = new Set(["chat", "all", "image"]);
+  const snapshotTypes = new Set<string>();
+  let entries = local;
   let renderedSource: unknown[] | undefined;
   let renderedExpires = Infinity;
   // Use the time before rendering so a boundary crossed during rendering is not lost.
-  function nextExpiry(entries: Record<string, unknown>, now: number): number {
+  function indexSnapshot(entries: Record<string, unknown>, now: number): number {
+    snapshotTypes.clear();
     let soonest = Infinity;
     for (const provider of Object.values(entries) as { models: Record<string, any> }[]) {
       for (const model of Object.values(provider.models)) {
+        snapshotTypes.add(model.type ?? "chat");
         for (const end of [model?.x_promotion?.ends_at, model?.x_offer?.ends_at, model?.x_subscriber_perk?.ends_at]) {
           const at = typeof end === "string" ? Date.parse(end) : NaN;
           if (Number.isFinite(at) && at > now && at < soonest) soonest = at;
@@ -88,30 +92,45 @@ export async function serve(root: string, port: number, hostname: string, adapte
     return ifNoneMatchMatches(request.headers.get("if-none-match"), hit.etag)
       ? new Response(null, { status: 304, headers }) : new Response(hit.body, { headers });
   }
-  async function catalog(request: Request) {
+  function catalog(request: Request) {
+    const reads = remote.map(cache => cache.get());
+    if (reads.every((value): value is Provider | undefined => !(value instanceof Promise)))
+      return render(request, reads);
+    return Promise.all(reads).then(providers => render(request, providers));
+  }
+  function render(request: Request, providers: (Provider | undefined)[]) {
     const url = new URL(request.url);
-    const providers = await Promise.all(remote.map(cache => cache.get()));
     const type = url.searchParams.get("type") || "chat";
-    const key = url.pathname === "/experimental/v2.0/api.json" ? "v2" : knownTypes.has(type) ? type : undefined;
     const now = Date.now();
     // Remote refresh and stale eviction both replace provider references.
-    const invalid = !sameSource(renderedSource, providers) || now >= renderedExpires;
-    if (invalid) rendered.clear();
+    if (!sameSource(renderedSource, providers) || now >= renderedExpires) {
+      const next = { ...local };
+      for (const provider of providers) {
+        if (provider) next[provider.id] = provider;
+      }
+      rendered.clear();
+      if (remote.length && !Object.keys(next).length) {
+        entries = local;
+        renderedSource = undefined;
+        snapshotTypes.clear();
+        return Response.json({ error: "Catalog unavailable" }, { status: 503 });
+      }
+      renderedExpires = indexSnapshot(next, now);
+      renderedSource = providers;
+      entries = next;
+    }
+    // All absent types produce the same empty projection per route. Don't
+    // retain arbitrary query strings or alias custom types that do exist.
+    let key: string | undefined;
+    if (url.pathname === "/experimental/v2.0/api.json") key = "v2";
+    else if (knownTypes.has(type)) key = url.pathname + ":" + type;
+    else if (!snapshotTypes.has(type)) key = url.pathname + ":empty";
     const cached = key && rendered.get(key);
     if (cached) return respond(request, cached);
-    const entries: Record<string, unknown> = { ...local };
-    for (const provider of providers) {
-      if (provider) entries[provider.id] = provider;
-    }
-    if (remote.length && !Object.keys(entries).length)
-      return Response.json({ error: "Catalog unavailable" }, { status: 503 });
-    if (invalid) {
-      renderedSource = providers;
-      renderedExpires = nextExpiry(entries, now);
-    }
     // catalogView applies expiry by mutating models; isolate the source snapshot.
     const body = JSON.stringify(catalogView(structuredClone(entries), url));
-    const hit: Rendered = { body, etag: '"' + Bun.SHA256.hash(body, "hex") + '"' };
+    // Encode once; every response can share the immutable UTF-8 bytes.
+    const hit: Rendered = { body: new Blob([body]), etag: '"' + Bun.SHA256.hash(body, "hex") + '"' };
     if (key) rendered.set(key, hit);
     return respond(request, hit);
   }

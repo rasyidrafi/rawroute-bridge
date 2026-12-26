@@ -1,7 +1,7 @@
 import { sources, type ProviderSource } from "./sources";
 import { textPricing } from "./promotion";
 // Local TOML entries have an open schema. Only project known v2 fields.
-type Provider = { id: string; models: Record<string, any>; x_catalog?: { scope: "provider"; access: string; captured_at: string; stale_until: string } };
+export type Provider = { id: string; models: Record<string, any>; x_catalog?: { scope: "provider"; access: string; captured_at: string; stale_until: string } };
 export function catalogView(catalog: Record<string, unknown>, url: URL) {
   const now = Date.now();
   // Re-evaluate expiration even when the upstream is offline.
@@ -82,13 +82,16 @@ export function cachedCatalog({ source, load }: CatalogAdapter, now = Date.now) 
     return pending;
   }
   void refresh();
+  function current() {
+    return last && now() < staleUntil ? last : undefined;
+  }
   return {
     refresh,
     stop() { stopped = true; clearTimeout(timer); },
-    async get() {
-      if (!last && pending) await Promise.race([pending, Bun.sleep(1800)]);
-      if (!last || now() >= staleUntil) return undefined;
-      return last;
+    get() {
+      // Only a cold provider needs an asynchronous read.
+      if (!last && pending) return Promise.race([pending, Bun.sleep(1800)]).then(current);
+      return current();
     },
   };
 }
